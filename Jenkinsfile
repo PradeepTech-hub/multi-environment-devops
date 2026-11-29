@@ -6,13 +6,20 @@ pipeline {
         disableConcurrentBuilds()
     }
 
+    environment {
+        BACKEND_VERSION = "ems-backend:${BUILD_NUMBER}"
+        FRONTEND_VERSION = "ems-frontend:${BUILD_NUMBER}"
+    }
+
     stages {
 
         stage('Build Docker Images') {
             steps {
                 sh '''
-                    docker build -t ems-backend:latest ./backend
-                    docker build -t ems-frontend:latest ./frontend
+                    echo "Building version: ${BUILD_NUMBER}"
+
+                    docker build -t "$BACKEND_VERSION" ./backend
+                    docker build -t "$FRONTEND_VERSION" ./frontend
                 '''
             }
         }
@@ -20,6 +27,8 @@ pipeline {
         stage('Deploy DEV') {
             steps {
                 sh '''
+                    BACKEND_IMAGE="$BACKEND_VERSION" \
+                    FRONTEND_IMAGE="$FRONTEND_VERSION" \
                     docker compose -p multi-environment-devops \
                     --env-file environments/dev/dev.env \
                     up -d --force-recreate backend frontend
@@ -54,6 +63,8 @@ pipeline {
         stage('Deploy TEST') {
             steps {
                 sh '''
+                    BACKEND_IMAGE="$BACKEND_VERSION" \
+                    FRONTEND_IMAGE="$FRONTEND_VERSION" \
                     docker compose -p ems-test \
                     --env-file environments/test/test.env \
                     up -d --force-recreate backend frontend
@@ -76,6 +87,8 @@ pipeline {
         stage('Deploy STAGING') {
             steps {
                 sh '''
+                    BACKEND_IMAGE="$BACKEND_VERSION" \
+                    FRONTEND_IMAGE="$FRONTEND_VERSION" \
                     docker compose -p ems-staging \
                     --env-file environments/staging/staging.env \
                     up -d --force-recreate backend frontend
@@ -102,7 +115,7 @@ pipeline {
                 sh '''
                     set -eu
 
-                    echo "Saving previous production images..."
+                    echo "Preparing production rollback..."
 
                     BACKEND_CONTAINER=$(docker compose -p ems-production \
                     --env-file environments/production/production.env \
@@ -113,21 +126,25 @@ pipeline {
                     ps -q frontend)
 
                     if [ -z "$BACKEND_CONTAINER" ] || [ -z "$FRONTEND_CONTAINER" ]; then
-                        echo "Previous production containers not found. Cannot perform rollback."
+                        echo "Previous production containers not found"
                         exit 1
                     fi
 
                     PREVIOUS_BACKEND=$(docker inspect "$BACKEND_CONTAINER" --format='{{.Image}}')
                     PREVIOUS_FRONTEND=$(docker inspect "$FRONTEND_CONTAINER" --format='{{.Image}}')
 
-                    docker image tag "$PREVIOUS_BACKEND" ems-backend:rollback
-                    docker image tag "$PREVIOUS_FRONTEND" ems-frontend:rollback
+                    ROLLBACK_BACKEND="ems-backend:rollback-${BUILD_NUMBER}"
+                    ROLLBACK_FRONTEND="ems-frontend:rollback-${BUILD_NUMBER}"
 
-                    echo "Previous production images saved successfully"
+                    docker image tag "$PREVIOUS_BACKEND" "$ROLLBACK_BACKEND"
+                    docker image tag "$PREVIOUS_FRONTEND" "$ROLLBACK_FRONTEND"
 
-                    echo "Deploying new production version..."
+                    echo "Previous production images saved"
+                    echo "Deploying version ${BUILD_NUMBER}..."
 
-                    if docker compose -p ems-production \
+                    if BACKEND_IMAGE="$BACKEND_VERSION" \
+                    FRONTEND_IMAGE="$FRONTEND_VERSION" \
+                    docker compose -p ems-production \
                     --env-file environments/production/production.env \
                     up -d --force-recreate backend frontend; then
 
@@ -144,8 +161,8 @@ pipeline {
                     echo "PRODUCTION deployment failed!"
                     echo "Starting automatic rollback..."
 
-                    BACKEND_IMAGE=ems-backend:rollback \
-                    FRONTEND_IMAGE=ems-frontend:rollback \
+                    BACKEND_IMAGE="$ROLLBACK_BACKEND" \
+                    FRONTEND_IMAGE="$ROLLBACK_FRONTEND" \
                     docker compose -p ems-production \
                     --env-file environments/production/production.env \
                     up -d --force-recreate backend frontend
@@ -153,7 +170,8 @@ pipeline {
                     for attempt in $(seq 1 30); do
                         if curl -fsS http://localhost:5003/ >/dev/null 2>&1 && \
                            curl -fsS http://localhost:5176/ >/dev/null 2>&1; then
-                            echo "ROLLBACK SUCCESSFUL: Previous production version restored"
+                            echo "ROLLBACK SUCCESSFUL"
+                            echo "Previous production version restored"
                             exit 1
                         fi
                         sleep 2
