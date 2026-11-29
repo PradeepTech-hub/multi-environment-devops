@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import './App.css';
 
-const API_URL = 'http://localhost:5000/api/employees';
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api/employees';
 
 const departments = ['IT', 'HR', 'Finance', 'Marketing', 'Sales'];
 
