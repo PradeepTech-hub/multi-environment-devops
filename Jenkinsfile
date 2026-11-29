@@ -2,13 +2,11 @@
 pipeline {
     agent any
 
+    options {
+        disableConcurrentBuilds()
+    }
+
     stages {
-        stage('Checkout') {
-            steps {
-                git branch: 'main',
-                    url: 'https://github.com/PradeepTech-hub/multi-environment-devops.git'
-            }
-        }
 
         stage('Build Docker Images') {
             steps {
@@ -18,26 +16,92 @@ pipeline {
         }
 
         stage('Deploy DEV') {
-    steps {
-        sh 'docker compose -p multi-environment-devops --env-file environments/dev/dev.env up -d'
-    }
-}
+            steps {
+                sh '''
+                    docker compose -p multi-environment-devops \
+                    --env-file environments/dev/dev.env \
+                    up -d --force-recreate backend frontend
+
+                    for attempt in $(seq 1 30); do
+                        if curl -fsS http://localhost:5000/ >/dev/null && \
+                           curl -fsS http://localhost:5173/ >/dev/null; then
+                            echo "DEV deployment verified successfully"
+                            exit 0
+                        fi
+                        sleep 2
+                    done
+
+                    echo "DEV deployment verification failed"
+                    exit 1
+                '''
+            }
+        }
+
         stage('Deploy TEST') {
             steps {
-                sh 'docker compose -p ems-test --env-file environments/test/test.env up -d'
+                sh '''
+                    docker compose -p ems-test \
+                    --env-file environments/test/test.env \
+                    up -d --force-recreate backend frontend
+
+                    for attempt in $(seq 1 30); do
+                        if curl -fsS http://localhost:5001/ >/dev/null && \
+                           curl -fsS http://localhost:5174/ >/dev/null; then
+                            echo "TEST deployment verified successfully"
+                            exit 0
+                        fi
+                        sleep 2
+                    done
+
+                    echo "TEST deployment verification failed"
+                    exit 1
+                '''
             }
         }
 
         stage('Deploy STAGING') {
             steps {
-                sh 'docker compose -p ems-staging --env-file environments/staging/staging.env up -d'
+                sh '''
+                    docker compose -p ems-staging \
+                    --env-file environments/staging/staging.env \
+                    up -d --force-recreate backend frontend
+
+                    for attempt in $(seq 1 30); do
+                        if curl -fsS http://localhost:5002/ >/dev/null && \
+                           curl -fsS http://localhost:5175/ >/dev/null; then
+                            echo "STAGING deployment verified successfully"
+                            exit 0
+                        fi
+                        sleep 2
+                    done
+
+                    echo "STAGING deployment verification failed"
+                    exit 1
+                '''
             }
         }
 
         stage('Deploy PRODUCTION') {
             steps {
                 input message: 'Approve deployment to PRODUCTION?'
-                sh 'docker compose -p ems-production --env-file environments/production/production.env up -d'
+
+                sh '''
+                    docker compose -p ems-production \
+                    --env-file environments/production/production.env \
+                    up -d --force-recreate backend frontend
+
+                    for attempt in $(seq 1 30); do
+                        if curl -fsS http://localhost:5003/ >/dev/null && \
+                           curl -fsS http://localhost:5176/ >/dev/null; then
+                            echo "PRODUCTION deployment verified successfully"
+                            exit 0
+                        fi
+                        sleep 2
+                    done
+
+                    echo "PRODUCTION deployment verification failed"
+                    exit 1
+                '''
             }
         }
     }
