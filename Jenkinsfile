@@ -18,11 +18,10 @@ pipeline {
         }
 
         stage('Deploy DEV') {
-            steps {
-                sh 'docker compose --env-file environments/dev/dev.env up -d'
-            }
-        }
-
+    steps {
+        sh 'docker compose -p multi-environment-devops --env-file environments/dev/dev.env up -d'
+    }
+}
         stage('Deploy TEST') {
             steps {
                 sh 'docker compose -p ems-test --env-file environments/test/test.env up -d'
