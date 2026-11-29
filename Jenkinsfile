@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -99,6 +100,52 @@ pipeline {
                 input message: 'Approve deployment to PRODUCTION?'
 
                 sh '''
+                    set -eu
+
+                    echo "Saving previous production images..."
+
+                    BACKEND_CONTAINER=$(docker compose -p ems-production \
+                    --env-file environments/production/production.env \
+                    ps -q backend)
+
+                    FRONTEND_CONTAINER=$(docker compose -p ems-production \
+                    --env-file environments/production/production.env \
+                    ps -q frontend)
+
+                    if [ -z "$BACKEND_CONTAINER" ] || [ -z "$FRONTEND_CONTAINER" ]; then
+                        echo "Previous production containers not found. Cannot perform rollback."
+                        exit 1
+                    fi
+
+                    PREVIOUS_BACKEND=$(docker inspect "$BACKEND_CONTAINER" --format='{{.Image}}')
+                    PREVIOUS_FRONTEND=$(docker inspect "$FRONTEND_CONTAINER" --format='{{.Image}}')
+
+                    docker image tag "$PREVIOUS_BACKEND" ems-backend:rollback
+                    docker image tag "$PREVIOUS_FRONTEND" ems-frontend:rollback
+
+                    echo "Previous production images saved successfully"
+
+                    echo "Deploying new production version..."
+
+                    if docker compose -p ems-production \
+                    --env-file environments/production/production.env \
+                    up -d --force-recreate backend frontend; then
+
+                        for attempt in $(seq 1 30); do
+                            if curl -fsS http://localhost:5003/ >/dev/null 2>&1 && \
+                               curl -fsS http://localhost:5176/ >/dev/null 2>&1; then
+                                echo "PRODUCTION deployment verified successfully"
+                                exit 0
+                            fi
+                            sleep 2
+                        done
+                    fi
+
+                    echo "PRODUCTION deployment failed!"
+                    echo "Starting automatic rollback..."
+
+                    BACKEND_IMAGE=ems-backend:rollback \
+                    FRONTEND_IMAGE=ems-frontend:rollback \
                     docker compose -p ems-production \
                     --env-file environments/production/production.env \
                     up -d --force-recreate backend frontend
@@ -106,13 +153,13 @@ pipeline {
                     for attempt in $(seq 1 30); do
                         if curl -fsS http://localhost:5003/ >/dev/null 2>&1 && \
                            curl -fsS http://localhost:5176/ >/dev/null 2>&1; then
-                            echo "PRODUCTION deployment verified successfully"
-                            exit 0
+                            echo "ROLLBACK SUCCESSFUL: Previous production version restored"
+                            exit 1
                         fi
                         sleep 2
                     done
 
-                    echo "PRODUCTION deployment verification failed"
+                    echo "CRITICAL: Rollback verification failed"
                     exit 1
                 '''
             }
