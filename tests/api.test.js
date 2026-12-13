@@ -1,7 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const API_URL = (process.env.API_URL || 'http://localhost:5000') + '/api/employees';
+const configuredAPI = (process.env.API_URL || 'http://localhost:5000').replace(/\/+$/, '');
+const API_URL = configuredAPI.endsWith('/api/employees')
+    ? configuredAPI
+    : `${configuredAPI}/api/employees`;
 
 test('Employee API CRUD operations', async () => {
     let employeeId;
