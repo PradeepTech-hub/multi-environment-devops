@@ -22,10 +22,10 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 22
 
@@ -53,4 +53,4 @@ jobs:
           exit 1
 
       - name: Run automated API tests
-        run: API_URL=http://localhost:5000/api/employees node --test tests/api.test.js
+        run: API_URL=http://localhost:5000 node --test tests/api.test.js
