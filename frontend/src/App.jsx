@@ -63,7 +63,7 @@ function Dashboard({ employees }) {
   return (
     <>
       <section className="welcome">
-        <h1>Welcome Back! Version 1.2</h1>
+        <h1>Welcome Back! Version 1.5</h1>
         <p>Here's what's happening with your workforce today.</p>
       </section>
 
